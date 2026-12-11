@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>History of Science & Philosophy Timeline</title>
+
+  <!-- Official TimelineJS3 Styles -->
+  <link
+    title="timeline-styles"
+    rel="stylesheet"
+    href="https://cdn.knightlab.com/libs/timeline3/latest/css/timeline.css"
+  />
+
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: #ffffff;
+    }
+
+    #timeline-embed {
+      width: 100%;
+      height: 100vh;
+    }
+
+    #status-message {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      padding: 24px;
+      text-align: center;
+      color: #444;
+      font-size: 16px;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <div id="status-message">Loading timeline...</div>
+  <div id="timeline-embed" style="display: none;"></div>
+
+  <!-- SheetJS: reads your Excel (.xlsx) file directly in the browser -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <!-- Official TimelineJS3 Library -->
+  <script src="https://cdn.knightlab.com/libs/timeline3/latest/js/timeline.js"></script>
+
+  <script>
+    // Must match the exact Excel filename uploaded to your GitHub repo
+    const EXCEL_FILE = "Sci Timeline.xlsx";
+
+    function clean(value) {
+      if (value === undefined || value === null) return "";
+      return String(value).trim();
+    }
+
+    function toInt(value) {
+      const str = clean(value);
+      if (!str) return undefined;
+      const num = parseInt(str, 10);
+      return Number.isNaN(num) ? undefined : num;
+    }
+
+    function buildDate(yearVal, monthVal, dayVal) {
+      const year = toInt(yearVal);
+      if (year === undefined) return null;
+
+      const dateObj = { year };
+      const month = toInt(monthVal);
+      const day = toInt(dayVal);
+
+      if (month !== undefined) dateObj.month = month;
+      if (day !== undefined) dateObj.day = day;
+      return dateObj;
+    }
+
+    function normalizeRow(rawRow) {
+      const normalized = {};
+      for (const key of Object.keys(rawRow)) {
+        normalized[key.trim().toLowerCase()] = rawRow[key];
+      }
+      return normalized;
+    }
+
+    async function loadTimeline() {
+      const statusEl = document.getElementById("status-message");
+      const embedEl = document.getElementById("timeline-embed");
+
+      try {
+        const response = await fetch(encodeURI(EXCEL_FILE), { cache: "no-cache" });
+        if (!response.ok) {
+          throw new Error(
+            `Could not find "${EXCEL_FILE}" (HTTP ${response.status}). Check that the filename matches exactly.`
+          );
+        }
+
+        const buffer = await response.arrayBuffer();
+        const workbook = XLSX.read(buffer, { type: "array" });
+        const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+        const rawRows = XLSX.utils.sheet_to_json(firstSheet, { defval: "" });
+
+        const timelineData = {
+          events: [],
+          eras: []
+        };
+
+        for (const rawRow of rawRows) {
+          const row = normalizeRow(rawRow);
+          const type = clean(row["type"]).toLowerCase();
+          const headline = clean(row["headline"]);
+          const text = clean(row["text"]);
+          const displayDate = clean(row["display date"]);
+          const mediaUrl = clean(row["media"]);
+          const mediaCredit = clean(row["media credit"]);
+          const mediaCaption = clean(row["media caption"]);
+          const mediaThumb = clean(row["media thumbnail"]);
+          const mediaAlt = clean(row["alt text"]);
+          const group = clean(row["group"]);
+          const background = clean(row["background"]);
+
+          const startDate = buildDate(row["year"], row["month"], row["day"]);
+          const endDate = buildDate(row["end year"], row["end month"], row["end day"]);
+
+          if (!startDate && type !== "title") continue;
+
+          if (type === "era") {
+            if (startDate && endDate) {
+              timelineData.eras.push({
+                start_date: startDate,
+                end_date: endDate,
+                text: { headline, text }
+              });
+            }
+            continue;
+          }
+
+          const slide = {};
+
+          if (startDate) slide.start_date = startDate;
+          if (endDate) slide.end_date = endDate;
+          if (displayDate) slide.display_date = displayDate;
+
+          if (headline || text) {
+            slide.text = {};
+            if (headline) slide.text.headline = headline;
+            if (text) slide.text.text = text;
+          }
+
+          if (mediaUrl) {
+            slide.media = { url: mediaUrl };
+            if (mediaCredit) slide.media.credit = mediaCredit;
+            if (mediaCaption) slide.media.caption = mediaCaption;
+            if (mediaThumb) slide.media.thumbnail = mediaThumb;
+            if (mediaAlt) slide.media.alt = mediaAlt;
+          }
+
+          if (group) slide.group = group;
+
+          if (background) {
+            if (background.startsWith("http://") || background.startsWith("https://")) {
+              slide.background = { url: background };
+            } else {
+              slide.background = { color: background };
+            }
+          }
+
+          if (type === "title") {
+            timelineData.title = slide;
+          } else {
+            timelineData.events.push(slide);
+          }
+        }
+
+        if (timelineData.events.length === 0) {
+          throw new Error("No valid timeline events were found in the Excel file.");
+        }
+
+        if (timelineData.eras.length === 0) {
+          delete timelineData.eras;
+        }
+
+        statusEl.style.display = "none";
+        embedEl.style.display = "block";
+
+        window.timeline = new TL.Timeline("timeline-embed", timelineData, {
+          hash_bookmark: true,
+          initial_zoom: 2,
+          scale_factor: 2
+        });
+      } catch (err) {
+        console.error(err);
+        statusEl.textContent = "Error loading timeline: " + err.message;
+      }
+    }
+
+    loadTimeline();
+  </script>
+</body>
+</html>
